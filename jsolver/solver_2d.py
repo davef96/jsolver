@@ -640,8 +640,11 @@ class Solver_2D:
             del_fine = del_fine.at[1:-1, 1:-1].set(self.AMat_cc[level] * phi[1:-1, 1:-1] - self.AMat_x[level] * phi[1:-1, :-2] - self.AMat_x[level] * phi[1:-1, 2:] - self.AMat_y[level] * phi[:-2, 1:-1] - self.AMat_y[level] * phi[2:, 1:-1] + rhs[1:-1, 1:-1])
 
         del_fine = do_BCs(del_fine)
-        # full-weighting restriction, exploiting that black points have a defect of zero after RBGS pre-smoothing
-        rhs_c = rhs_c.at[1:-1, 1:-1].set(0.0625 * (del_fine[2::2, 2::2] + del_fine[2::2, :-2:2] + del_fine[:-2:2, 2::2] + del_fine[:-2:2, :-2:2]) + 0.25 * del_fine[1:-1:2, 1:-1:2])
+        # full-weighting restriction, exploiting that black points have a defect of zero after RBGS pre-smoothing for the 5-point discretization (i.e., when self.off_diag_diffusion is False): the immediate_neighbor_term becomes zero
+        # although the defect at the black points is non-zero for the 9-point discretization, empirically, no benefit was observed from using the full restriction stencil
+        immediate_neighbor_term = 0 #0.125 * (del_fine[2::2, 1:-1:2] + del_fine[1:-1:2, 2::2] + del_fine[:-2:2, 1:-1:2] + del_fine[1:-1:2, :-2:2]) if self.off_diag_diffusion or self.nu1 < 1 else 0
+        diagonal_neighbor_term = 0.0625 * (del_fine[2::2, 2::2] + del_fine[2::2, :-2:2] + del_fine[:-2:2, 2::2] + del_fine[:-2:2, :-2:2])
+        rhs_c = rhs_c.at[1:-1, 1:-1].set(diagonal_neighbor_term + immediate_neighbor_term + 0.25 * del_fine[1:-1:2, 1:-1:2])
         rhs_c = do_BCs(rhs_c)
 
         return rhs_c
