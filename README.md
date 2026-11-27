@@ -1,23 +1,23 @@
-# JAX-Native Differentiable Multigrid Solver for Diffusion–Absorption
+# JAX-Native Differentiable Multigrid Solver for Steady-State Diffusion–Absorption
 
 [![CI](https://github.com/davef96/jsolver/actions/workflows/tests.yml/badge.svg)](https://github.com/davef96/jsolver/actions/workflows/tests.yml)
 
-Iterative geometric multigrid solver for steady-state diffusion–absorption problems of the following form:
+Iterative geometric multigrid solver for variable-coefficient steady-state diffusion–absorption problems of the following form:
 
 ```math
-\nabla\cdot\left(D\nabla\phi\right) - \lambda\phi = \mathrm{rhs}
+\nabla\cdot\left(\mathcal{D}\nabla\phi\right) - \lambda\phi = s
 ```
 
-- `D`: diffusion tensor field
-- `phi`: unknown scalar field (e.g., particle density)
-- `lambda`: scalar field containing local absorption coefficients
-- `rhs`: scalar field for source term (e.g., particle density)
+- $\mathcal{D}$: diffusion tensor field
+- $\phi$: unknown scalar field (e.g., particle density)
+- $\lambda$: scalar field containing local absorption coefficients
+- $s$: scalar field for source term (e.g., particle density)
 
-This PDE is discretized on a regular Cartesian grid using finite differences, and it is solved iteratively by performing multigrid cycles (e.g., V-, W-, or F-cycles). The solver either performs a fixed number of cycles (*fixed mode*) or iterates until the convergence criterion is met (*dynamic mode*).
+This PDE is discretized on a regular Cartesian grid using finite differences, and it is solved iteratively by performing multigrid cycles (e.g., V-, W-, or F-cycles). The solver either performs a fixed number of cycles (*fixed mode*) or iterates until the convergence criterion is met (*dynamic mode*). The current implementation is limited to homogeneous Dirichlet boundary conditions.
 
-It is implemented in [`Python`](https://www.python.org/) by using [`jax`](https://github.com/jax-ml/jax) to support automatic differentiation (AD) and to speed up (in particular, GPU-accelerate) the solver for *many* repeated evaluations. Note that the *first* solver, [`jax.jvp`](https://jax.readthedocs.io/en/latest/_autosummary/jax.jvp.html), or [`jax.vjp`](https://jax.readthedocs.io/en/latest/_autosummary/jax.vjp.html) call will be extremely slow due to just-in-time (JIT) compilation. After that, the respective routine can be called with different arguments *of the same type and shape* without triggering recompilation. JIT-compiled functions [can be stored on disk](https://jax.readthedocs.io/en/latest/persistent_compilation_cache.html) to avoid recompilation across runs of your Python script.
+The solver is implemented in [`Python`](https://www.python.org/) by using [`jax`](https://github.com/jax-ml/jax) to support automatic differentiation (AD) and to speed up (in particular, GPU-accelerate) the solver for *many* repeated evaluations. Note that the *first* solver, [`jax.jvp`](https://jax.readthedocs.io/en/latest/_autosummary/jax.jvp.html), or [`jax.vjp`](https://jax.readthedocs.io/en/latest/_autosummary/jax.vjp.html) call will be extremely slow due to just-in-time (JIT) compilation. After that, the respective routine can be called with different arguments *of the same type and shape* without triggering recompilation. JIT-compiled functions [can be stored on disk](https://jax.readthedocs.io/en/latest/persistent_compilation_cache.html) to avoid recompilation across runs of your Python script.
 
-Note that reverse-mode AD (e.g., `jax.vjp`) is supported **only in fixed mode**. Reason: the *dynamic* solver implementation relies on a loop of the form `while distance > epsilon`, where [`distance`](docs/solver_2d.md#distance) is a *dynamic value* (i.e., it is *traced* by `jax` since it is computed by `jax` functions) and thus the loop must be implemented in terms of [`jax.lax.while_loop`](https://jax.readthedocs.io/en/latest/_autosummary/jax.lax.while_loop.html) to be compatible with [`jax.jit`](https://jax.readthedocs.io/en/latest/_autosummary/jax.jit.html); however, `jax.lax.while_loop` is incompatible with reverse-mode AD. In fixed mode, the solver uses a [`jax.lax.fori_loop`](https://jax.readthedocs.io/en/latest/_autosummary/jax.lax.fori_loop.html) with static bounds instead.
+Note that reverse-mode AD (e.g., `jax.vjp`) is supported **only in fixed mode**. Reason: the *dynamic* solver implementation relies on a loop of the form `while distance > epsilon`, where [`distance`](docs/solver_2d.md#distance) is a *traced value* (since it is computed by `jax` functions); thus, the loop must be implemented in terms of [`jax.lax.while_loop`](https://jax.readthedocs.io/en/latest/_autosummary/jax.lax.while_loop.html) to be compatible with [`jax.jit`](https://jax.readthedocs.io/en/latest/_autosummary/jax.jit.html). However, `jax.lax.while_loop` is *incompatible* with reverse-mode AD. In fixed mode, the solver uses a [`jax.lax.fori_loop`](https://jax.readthedocs.io/en/latest/_autosummary/jax.lax.fori_loop.html) with static iteration counts instead.
 
 ## Installation
 
@@ -38,6 +38,13 @@ The following packages are used to run and test the solver:
 Linear grid objects ([`grid_1d.py`](jsolver/grid_1d.py)) have to be created to set up the discretized steady-state diffusion–absorption problem.
 The solver implementation ([`solver_2d.py`](jsolver/solver_2d.py), [`solver_3d.py`](jsolver/solver_3d.py)) provides some high-level wrapper functions for convenience (see [API Docs](#api-docs)).
 
+| Symbol        | Corresponding Solver Parameter(s) |
+|---------------|-----------------------------------|
+| $\mathcal{D}$ | `D_xx`, `D_yy`, `D_zz`, `D_xy`    |
+| $\phi$        | `phi`                             |
+| $\lambda$     | `lam` ("lambda")                  |
+| $s$           | `rhs` ("right-hand side")         |
+
 Example (solver call for `problem 1` in 2D):
 
 ```python
@@ -53,10 +60,11 @@ grid_y = grid_1D(y_res)
 arr_shape = (y_res + 3, x_res + 3) # row-dimension comes first in numpy!
 
 # set up problem using numpy ("broadcasting")
+# uniform isotropic diffusion without absorption
 D_xx = 1.0
 D_yy = 1.0
-phi = np.zeros(arr_shape)
 lam = 0.0
+phi = np.zeros(arr_shape)
 x = grid_x.centers[np.newaxis]    # row vector
 y = grid_y.centers[:, np.newaxis] # column vector
 ox = 1. - x
@@ -95,7 +103,7 @@ For further examples, see [`examples`](examples/) (where [`benchmark.py`](exampl
 
 The tests can be run manually by using `pytest tests`. It is possible to run only a specific test for a specific file: e.g., `pytest tests/test_solver_2d.py::test1`. A coverage report can be created by adding the option `--cov=.`.
 
-Note that the acceptable bounds are set relatively tight (for some tests). On a different system (hardware or installed library versions) you may have to adapt `acceptable_error_abs` or `acceptable_error_rel` for the `setup` routines in [`test_solver_2d.py`](tests/test_solver_2d.py) and [`test_solver_3d.py`](tests/test_solver_3d.py).
+Note that the acceptable bounds are set relatively tight (for some tests). On a different system (hardware or installed library versions), you may have to adapt `acceptable_error_abs` or `acceptable_error_rel` for the `setup` routines in [`test_solver_2d.py`](tests/test_solver_2d.py) and [`test_solver_3d.py`](tests/test_solver_3d.py).
 
 ## Performance
 
