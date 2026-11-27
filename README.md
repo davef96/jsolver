@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/davef96/jsolver/actions/workflows/tests.yml/badge.svg)](https://github.com/davef96/jsolver/actions/workflows/tests.yml)
 
-Iterative geometric multigrid solver for variable-coefficient steady-state diffusion–absorption problems of the following form:
+Iterative geometric multigrid solver for variable-coefficient steady-state diffusion–absorption problems of the form:
 
 ```math
 \nabla\cdot\left(\mathcal{D}\nabla\phi\right) - \lambda\phi = s
